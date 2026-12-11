@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<!-- saved from url=(0022)http://localhost:8181/ -->
+<html lang="vi"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mô phỏng 3D Robot ESP32 — Robotics for Good Youth Challenge</title>
+  <link rel="stylesheet" href="./Mô phỏng 3D Robot ESP32 — Robotics for Good Youth Challenge_files/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-new-gr-c-s-check-loaded="14.1355.0" data-gr-ext-installed="" data-gr-ext-go-mode="" data-gr-aaa-loaded="14.1355.0">
+  <div id="viewport"><canvas data-engine="three.js r170" width="1920" height="957" style="display: block; width: 1920px; height: 957px; touch-action: none;"></canvas></div>
+
+  <!-- Header Bar -->
+  <header class="hud-header">
+    <div class="brand">
+      <div class="brand-badge">ESP32</div>
+      <div>
+        <h1>Mô phỏng 3D Robot Gắp Đĩa — Robotics for Good Youth Challenge</h1>
+        <p class="subtitle">Cơ cấu Xẻng 2 bên tự định tâm (56 mm) + Tay đòn 4 khâu song song → Thả lỗ Laboratory (60 mm)</p>
+      </div>
+    </div>
+    <div class="score-pill">
+      <span class="score-label">ĐIỂM MỤC TIÊU</span>
+      <span id="score-value" class="score-value">0 / 3</span>
+    </div>
+  </header>
+
+  <!-- Left Control Panel -->
+  <aside class="hud-panel panel-left">
+    <section class="panel-section">
+      <h2>1. Chế độ thi đấu &amp; Chạy tự hành</h2>
+      <div class="btn-row">
+        <button id="btn-mode-junior" class="btn btn-chip active">Bảng Junior (Cố định)</button>
+        <button id="btn-mode-senior" class="btn btn-chip">Bảng Senior (Ngẫu nhiên)</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-auto-run" class="btn btn-primary">▶ Chạy Tự Hành (3 Đĩa)</button>
+        <button id="btn-pause" class="btn btn-secondary" disabled="">Tạm dừng</button>
+        <button id="btn-reset" class="btn btn-ghost">Reset</button>
+      </div>
+      <label class="slider-label">
+        <span>Tốc độ mô phỏng: <strong id="speed-val">1.0x</strong></span>
+        <input id="slider-speed" type="range" min="0.4" max="3.0" step="0.1" value="1.0">
+      </label>
+    </section>
+
+    <section class="panel-section">
+      <h2>2. Điều khiển Thủ công &amp; Test Servo</h2>
+      <label class="slider-label">
+        <span>Servo Nâng (4-bar Lift): <strong id="lift-val">0°</strong></span>
+        <input id="slider-lift" type="range" min="0" max="90" step="1" value="0">
+      </label>
+      <label class="slider-label">
+        <span>Servo Xẻng 2 bên (Độ mở): <strong id="clamp-val">96 mm</strong></span>
+        <input id="slider-clamp" type="range" min="55" max="105" step="1" value="96">
+      </label>
+      <div class="manual-drive-grid">
+        <div></div>
+        <button class="btn btn-drive" data-drive="fwd" title="Phím W">▲</button>
+        <div></div>
+        <button class="btn btn-drive" data-drive="left" title="Phím A">◀</button>
+        <button class="btn btn-drive" data-drive="back" title="Phím S">▼</button>
+        <button class="btn btn-drive" data-drive="right" title="Phím D">▶</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-manual-grab" class="btn btn-secondary">Kẹp / Gắp đĩa</button>
+        <button id="btn-manual-drop" class="btn btn-secondary">Mở / Thả đĩa</button>
+      </div>
+      <p class="hint">Mẹo: Dùng phím <strong>W A S D</strong> để lái xe, <strong>Space</strong> để gắp/thả khi ở chế độ thủ công.</p>
+    </section>
+
+    <section class="panel-section">
+      <h2>3. Góc nhìn &amp; Hiển thị CAD</h2>
+      <div class="btn-grid-2">
+        <button id="cam-overview" class="btn btn-chip active">Toàn sân</button>
+        <button id="cam-lab" class="btn btn-chip">Cận cảnh Xẻng &amp; Lỗ</button>
+        <button id="cam-follow" class="btn btn-chip">Theo sau Robot</button>
+        <button id="cam-top" class="btn btn-chip">Từ trên xuống (2D)</button>
+      </div>
+      <label class="toggle-row">
+        <input id="chk-xray" type="checkbox">
+        <span>Ẩn vỏ trên (Xem ESP32 &amp; Bánh răng)</span>
+      </label>
+      <label class="toggle-row">
+        <input id="chk-guides" type="checkbox" checked="">
+        <span>Hiện tia cảm biến ToF &amp; Kích thước</span>
+      </label>
+    </section>
+  </aside>
+
+  <!-- Right Telemetry Panel -->
+  <aside class="hud-panel panel-right">
+    <section class="panel-section">
+      <h2>Trạng thái ESP32 (FSM)</h2>
+      <div class="fsm-badge" id="fsm-state">IDLE — Sẵn sàng tại Starting Zone</div>
+      <div class="telemetry-grid">
+        <div class="tele-card">
+          <span class="tele-k">Tọa độ X</span>
+          <span class="tele-v" id="tele-x">-730 mm</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-k">Tọa độ Y</span>
+          <span class="tele-v" id="tele-y">380 mm</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-k">Góc Yaw (IMU)</span>
+          <span class="tele-v" id="tele-yaw">29.8°</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-k">ToF Mũi xe</span>
+          <span class="tele-v" id="tele-tof">1200 mm</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <h2>Thanh dò Line (5 mắt TCRT5000)</h2>
+      <div class="line-leds" id="line-leds">
+        <div class="led" data-idx="0">L2</div>
+        <div class="led" data-idx="1">L1</div>
+        <div class="led" data-idx="2">C</div>
+        <div class="led" data-idx="3">R1</div>
+        <div class="led" data-idx="4">R2</div>
+      </div>
+      <div class="disc-status-row">
+        <span>Cảm biến lòng xẻng:</span>
+        <strong id="disc-sensor" class="status-off">TRỐNG</strong>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <h2>Tiến độ 3 Lỗ Laboratory (Ø60 mm)</h2>
+      <ul class="slot-list" id="slot-list">
+        <li id="slot-0"><span class="dot"></span> Lỗ #1 (Trên): <strong>Trống</strong></li>
+        <li id="slot-1"><span class="dot"></span> Lỗ #2 (Giữa): <strong>Trống</strong></li>
+        <li id="slot-2"><span class="dot"></span> Lỗ #3 (Dưới): <strong>Trống</strong></li>
+      </ul>
+    </section>
+
+    <section class="panel-section log-section">
+      <h2>Nhật ký chạy tự hành</h2>
+      <div id="event-log" class="event-log"><div>[16:13:51] Reset sân (Bảng Junior cố định).</div></div>
+    </section>
+  </aside>
+
+  <script type="module" src="./Mô phỏng 3D Robot ESP32 — Robotics for Good Youth Challenge_files/sim.js.tải xuống"></script>
+
+
+</body><grammarly-desktop-integration data-grammarly-shadow-root="true" style="visibility: visible !important;"><template shadowrootmode="open"><style>
+      div.grammarly-desktop-integration {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+        -moz-user-select: none;
+        -webkit-user-select: none;
+        -ms-user-select:none;
+        user-select:none;
+      }
+
+      div.grammarly-desktop-integration:before {
+        content: attr(data-content);
+      }
+    </style><div aria-label="grammarly-integration" role="group" tabindex="-1" class="grammarly-desktop-integration" data-content="{&quot;mode&quot;:&quot;full&quot;,&quot;isActive&quot;:true,&quot;isUserDisabled&quot;:false}"></div></template></grammarly-desktop-integration><grammarly-assistant-notch-view role="presentation" data-grammarly-ignore-keyboard-events="true" data-grammarly-notch-instance-id="check:8aafeea0-d62e-473c-b6a8-c298ec097b9f" data-grammarly-shadow-root="true" class="gr_no_print" style="visibility: visible !important; --rem: 16;"><template shadowrootmode="open"><style>@media print{.gr_no_print, :host(.gr_no_print), [data-grammarly-part]{display:none !important}}.f1l1o3bf{font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif, Arial;font-style:normal;font-weight:400}.f1l1o3bf button, .f1l1o3bf input, .f1l1o3bf textarea{font-family:inherit}.f1i95ii3{border-top:0.5px solid var(--origin-color-border-base-subdued)}.f1a8rywe{min-width:0}.f1mpvv25{min-width:100%;width:0}.fjz5tje{-moz-appearance:none;-webkit-appearance:none;appearance:none;background:none;border:none;color:var(--origin-color-text-base-default);cursor:pointer;font:inherit;letter-spacing:inherit;padding:0;text-decoration:underline;text-underline-position:from-font}.f1h70aqx{background-color:var(--origin-color-background-base-default);border:1px solid var(--origin-color-border-base-subdued);border-radius:20px;box-shadow:var(--origin-elevation-base-low);overflow:hidden;width:200px}.f1lwxb0v{aspect-ratio:176 / 132;background:var(--origin-color-background-base-subdued) url("chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/images/573410b5b74f0e2b/inline-go-onboarding-welcoming-card.svg") center / contain no-repeat;border-radius:var(--origin-radius-3);width:100%}@keyframes f1xlrmat{0%,100%{fill:var(--origin-purple-40)}20%{fill:var(--origin-blue-40)}40%{fill:var(--origin-teal-40)}60%{fill:var(--origin-green-40)}80%{fill:var(--origin-orange-40)}}.f10wkw6u{display:inline-flex}.f1hl6kb5 svg[data-icon] path{animation:f1xlrmat 3s linear infinite}@media (prefers-reduced-motion: reduce){.f1hl6kb5 svg[data-icon] path{animation:none;fill:var(--origin-purple-40)}}.fmq2x1j{align-items:center;align-self:stretch;background-color:var(--origin-color-background-base-default);box-sizing:border-box;justify-content:flex-start;padding:8px 8px 8px 16px;transition:min-width 150ms cubic-bezier(0.05, 0.6, 0, 1), max-width 150ms cubic-bezier(0.05, 0.6, 0, 1), height 150ms cubic-bezier(0.05, 0.6, 0, 1)}.fmq2x1j .origin-text-field{min-width:60px !important}.fmq2x1j .origin-text-field-container{outline:unset !important}.f1l341kl{flex-grow:1;min-width:0;overflow:hidden;transition:width 0.2s ease, opacity 0.15s ease}.f16j9z5c{flex-shrink:0}.fqfe0y8{align-items:center;display:flex;flex-shrink:0;justify-content:center}.f6s1ra9{color:var(--origin-color-text-base-subdued);font-size:12px;line-height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fsdve5q{border:unset !important;font-size:12px !important;height:30px !important;padding:0 !important}.f1y7tzm9{border-radius:50%;flex-shrink:0;height:30px;width:30px}.fkqitdh{font-size:12px;padding-right:16px;pointer-events:none;position:absolute;visibility:hidden;white-space:pre}.fa7ohrq{background:transparent;border:none;border-top-left-radius:20px;border-top-right-radius:20px;display:block;overflow:hidden;vertical-align:top}.f1lzxbh5{transform:none}.f2iyhnc{--ease-out:cubic-bezier(0, 0.8, 0.2, 1)}.f1c6kbrm{height:0;overflow:hidden;pointer-events:none;width:0}.fkiiwe1{background-color:var(--origin-color-background-base-default);border:1px solid var(--origin-color-border-base-subdued);border-radius:20px;box-shadow:var(--origin-elevation-base-low);box-sizing:content-box;display:flex;flex-direction:column;min-width:200px;overflow:hidden;transition:width 300ms cubic-bezier(0, 0.8, 0.2, 1), height 300ms cubic-bezier(0, 0.8, 0.2, 1)}.f1mgyl9u{position:relative}.fkxp4c0{background:transparent !important;border:none !important;border-radius:0 !important;border-top:0.5px solid var(--origin-color-border-base-subdued) !important;box-shadow:none !important;box-sizing:border-box;min-width:200px;width:-moz-max-content;width:max-content}.f1w5w47h{position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:1}.fhbth78{background-color:var(--origin-color-background-base-default);border:1px solid var(--origin-color-border-base-subdued);border-radius:20px;box-shadow:var(--origin-elevation-base-low);overflow:hidden}.f15s28ju{box-sizing:border-box;max-height:calc(100vh - 200px);overflow-y:auto}.f15s28ju button[role="menuitem"]{flex-shrink:0}.fcym66q{min-width:100%;width:-moz-max-content;width:max-content}@keyframes fdtsqc5{to{opacity:0.6}}.fd2y4zu{display:inline-flex;position:absolute;right:4px;top:50%;transform:translateY(-50%);visibility:hidden}.fd2y4zu[data-pinned]{visibility:visible}.f5teku[data-pinned]{background-color:var(--origin-color-background-neutral-subdued)}.f5teku[aria-busy="true"]{animation:fdtsqc5 0s 300ms forwards}.fcj68y6{position:relative}.fcj68y6:hover .fd2y4zu, .fcj68y6:focus-within .fd2y4zu{visibility:visible}.fpgq9hd [role="menuitem"]:not([data-menu-pin]){padding-right:calc(var(--origin-size-control-small) + 4px + 8px)}.fpgq9hd:hover [role="menuitem"]:not([data-menu-pin]):not(:disabled), .fpgq9hd:focus-within [role="menuitem"]:not([data-menu-pin]){background:var(--origin-color-fill-hover-default)}@keyframes f1gwuh0p{from{opacity:0}to{opacity:1}}.fvrf9c6{animation:f1gwuh0p 0.2s cubic-bezier(0.1, 0.65, 0.2, 1) forwards;max-width:-moz-fit-content;max-width:fit-content;opacity:0}.f1xouhq2{background:transparent !important;cursor:default !important;max-width:100%;padding:0 !important;width:100%}.f1xouhq2 > span{display:flex;flex:1 1 auto}.f1xouhq2 > span > .gds-box{display:flex;flex:1 1 auto;padding-bottom:0 !important;padding-top:0 !important}.f1xouhq2 > span > .gds-box > .gds-flex{flex:1 1 auto}.f1xouhq2 button path{--origin-color-menu-icon-hover:currentColor !important}.f1xouhq2:focus .f1446dei{background:var(--origin-color-button-tertiary-fill-hover)}</style><div aria-label="grammarly-global-assistant-notch" role="group" tabindex="-1"></div></template></grammarly-assistant-notch-view></html>
