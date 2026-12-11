@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Robot SEPA - ESP32 &amp; Tay Gắp Xoay 360°</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.4);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(56, 189, 248, 0.8);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen flex flex-col lg:flex-row">
+
+    <!-- Khu vực hiển thị 3D -->
+    <div id="canvas-container" class="flex-1 h-[55vh] lg:h-full relative bg-gradient-to-b from-slate-900 to-slate-950">
+        <!-- Overlay thông tin góc trên -->
+        <div class="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-2 max-w-[90%]">
+            <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 px-3.5 py-2 rounded-xl shadow-lg">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    <h1 class="text-sm sm:text-base font-bold tracking-wide text-sky-400">SEPA ROBOTICS SIMULATOR — NHIỆM VỤ THANH HHCN</h1>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">ESP32-S3 • Tay Gắp Khớp Kép + Mút Cao Su Xoay 360° &rarr; Gắp 2 Thanh Nhiễm Bệnh vào Vùng Đĩa Tròn</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <div id="mission-status-pill" class="bg-slate-900/85 backdrop-blur-md border border-amber-500/40 px-3 py-1.5 rounded-xl shadow-md">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Trạng thái ESP32</div>
+                    <div id="status-text" class="text-xs font-semibold text-amber-400 mt-0.5">Chờ lệnh xuất phát gắp 2 thanh HHCN...</div>
+                </div>
+                <div class="bg-slate-900/85 backdrop-blur-md border border-emerald-500/40 px-3 py-1.5 rounded-xl shadow-md">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Tiến độ</div>
+                    <div id="hud-score" class="text-xs font-bold text-emerald-400 mt-0.5">0 / 2 Thanh</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hướng dẫn thao tác camera -->
+        <div class="absolute bottom-3 left-3 z-10 pointer-events-none hidden sm:block">
+            <div class="bg-slate-900/80 backdrop-blur-sm border border-slate-800 px-3 py-1.5 rounded-lg text-[11px] text-slate-400 flex items-center gap-2.5">
+                <span>🖱️ Kéo chuột: Xoay</span>
+                <span>•</span>
+                <span>🔍 Cuộn: Zoom</span>
+                <span>•</span>
+                <span>⌨️ Phím W/A/S/D: Lái xe thủ công</span>
+            </div>
+        </div>
+
+        <!-- Hộp thông báo điểm số -->
+        <div id="score-banner" class="hidden absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-20 bg-emerald-950/95 border-2 border-emerald-400 text-emerald-100 px-6 py-4 rounded-2xl shadow-2xl text-center backdrop-blur-md transition-all">
+            <div class="text-2xl font-bold text-emerald-400 mb-1">+ POINTS ACHIEVED! (2 / 2)</div>
+            <p class="text-sm text-emerald-200">Cả 2 thanh HHCN nhiễm bệnh đã được gắp và dựng đứng chuẩn xác vào vị trí ban đầu của các cục tròn (Quarantine).</p>
+            <button onclick="hideScoreBanner()" class="mt-3 px-4 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-lg text-xs transition cursor-pointer">Đóng thông báo</button>
+        </div>
+    </div>
+
+    <!-- Bảng điều khiển ESP32 & Giám sát -->
+    <div class="w-full lg:w-[400px] xl:w-[430px] h-[45vh] lg:h-full bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col z-20 shadow-2xl">
+
+        <!-- Header Bảng điều khiển -->
+        <div class="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold text-xs">
+                    ESP32
+                </div>
+                <div>
+                    <h2 class="text-sm font-bold text-slate-100">Robot SEPA ESP32-S3</h2>
+                    <p class="text-[11px] text-slate-400">Vision Eye • 5-IR Line • 360° Suction Gripper</p>
+                </div>
+            </div>
+            <span class="px-2 py-1 text-[10px] font-mono-code bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-md">ONLINE</span>
+        </div>
+
+        <!-- Thanh chuyển Tab -->
+        <div class="grid grid-cols-2 border-b border-slate-800 bg-slate-950/60 p-1 gap-1">
+            <button id="tab-btn-sim" onclick="switchPanelTab('sim')" class="py-1.5 px-2 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-400 border border-sky-500/40 transition cursor-pointer">
+                🎮 Mô Phỏng &amp; Điều Khiển
+            </button>
+            <button id="tab-btn-arch" onclick="switchPanelTab('arch')" class="py-1.5 px-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer">
+                🔧 Lắp Ráp 3D &amp; Kiến Trúc
+            </button>
+        </div>
+
+        <!-- TAB 1: Điều khiển mô phỏng -->
+        <div id="panel-sim" class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+
+            <!-- Chu trình tự động -->
+            <div class="bg-slate-800/60 border border-slate-700/70 p-3 rounded-xl space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">Chu Trình Tự Hành (2 Thanh HHCN)</span>
+                    <span id="step-indicator" class="text-xs font-mono-code text-slate-400">Sẵn sàng</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-run-auto" onclick="startAutoSequence()" class="col-span-2 py-2.5 px-4 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-semibold rounded-xl shadow-lg shadow-sky-500/20 transition flex items-center justify-center gap-2 text-sm cursor-pointer">
+                        <span>▶</span> Chạy Tự Hành: Gắp 2 Thanh sang Vùng Đĩa Tròn
+                    </button>
+                    <button onclick="triggerScanOnly()" class="py-2 px-3 bg-slate-700 hover:bg-slate-600 text-slate-200 font-medium rounded-xl text-xs transition cursor-pointer">
+                        📡 Quét Cảm Biến
+                    </button>
+                    <button onclick="resetSimulation()" class="py-2 px-3 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 font-medium rounded-xl text-xs transition cursor-pointer">
+                        ↺ Đặt Lại Vị Trí
+                    </button>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-slate-400">Tốc độ mô phỏng</span>
+                        <span id="val-speed" class="font-mono-code text-sky-400">1.0x</span>
+                    </div>
+                    <input id="slider-speed" type="range" min="0.5" max="3.0" step="0.1" value="1.0" oninput="updateSimSpeed(this.value)" class="w-full accent-sky-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 pt-1">
+                    <button onclick="setCameraPreset('overview')" class="py-1 px-2 bg-slate-700/80 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] transition cursor-pointer">Toàn sân</button>
+                    <button onclick="setCameraPreset('quarantine')" class="py-1 px-2 bg-slate-700/80 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] transition cursor-pointer">Vùng Đĩa Tròn</button>
+                    <button onclick="setCameraPreset('follow')" class="py-1 px-2 bg-slate-700/80 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] transition cursor-pointer">Theo Robot</button>
+                </div>
+            </div>
+
+            <!-- Điều khiển thủ công từng cơ cấu -->
+            <div class="bg-slate-800/60 border border-slate-700/70 p-3 rounded-xl space-y-2.5">
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-300">Điều Khiển Thủ Công (ESP32 PWM)</div>
+
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-400">1. Độ kẹp 2 càng tay gắp</span>
+                        <span id="val-grip" class="font-mono-code text-sky-400">Mở (0%)</span>
+                    </div>
+                    <input id="slider-grip" type="range" min="0" max="100" value="0" oninput="manualControl()" class="w-full accent-sky-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-400">2. Góc nâng cánh tay (Pitch)</span>
+                        <span id="val-lift" class="font-mono-code text-sky-400">0°</span>
+                    </div>
+                    <input id="slider-lift" type="range" min="0" max="60" value="0" oninput="manualControl()" class="w-full accent-sky-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-400">3. Trục xoay mút cao su (360° Roll)</span>
+                        <span id="val-rotate" class="font-mono-code text-emerald-400">0° (Nằm ngang)</span>
+                    </div>
+                    <input id="slider-rotate" type="range" min="0" max="360" value="0" oninput="manualControl()" class="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
+                </div>
+            </div>
+
+            <!-- Thông số cảm biến ESP32 trực tuyến -->
+            <div class="bg-slate-800/60 border border-slate-700/70 p-3 rounded-xl space-y-2">
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-300">Dữ Liệu Cảm Biến ESP32</div>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
+                        <div class="text-slate-500 text-[10.5px]">ToF Laser (VL53L0X)</div>
+                        <div id="sensor-dist" class="font-mono-code text-xs font-semibold text-sky-400 mt-0.5">-- mm</div>
+                    </div>
+                    <div class="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
+                        <div class="text-slate-500 text-[10.5px]">Mắt Vision (ESP32-CAM)</div>
+                        <div id="sensor-bio" class="font-mono-code text-xs font-semibold text-amber-400 mt-0.5">CHƯA QUÉT</div>
+                    </div>
+                    <div class="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
+                        <div class="text-slate-500 text-[10.5px]">Line Sensor (5 mắt IR)</div>
+                        <div id="sensor-line" class="font-mono-code text-xs font-semibold text-emerald-400 mt-0.5">00000</div>
+                    </div>
+                    <div class="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
+                        <div class="text-slate-500 text-[10.5px]">Góc xoay mút / Vật</div>
+                        <div id="sensor-angle" class="font-mono-code text-xs font-semibold text-purple-400 mt-0.5">0° (Nằm ngang)</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Serial Monitor Log -->
+            <div class="bg-slate-950 border border-slate-800 p-2.5 rounded-xl">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[11px] font-mono-code text-slate-400">ESP32 Serial Monitor (115200 baud)</span>
+                    <button onclick="clearLogs()" class="text-[10px] text-slate-500 hover:text-slate-300 cursor-pointer">Xóa log</button>
+                </div>
+                <div id="serial-log" class="font-mono-code text-[10.5px] text-emerald-400/90 h-28 overflow-y-auto space-y-1 leading-relaxed">
+                    <div>[00:00.01] ESP32-S3 Boot OK. Nạp bản đồ sân đấu Robotics for Youth Challenge.</div>
+                    <div>[00:00.05] Khởi tạo robot 4 bánh + 2 càng kẹp + 2 mút cao su xoay 360°.</div>
+                    <div>[00:00.08] Phát hiện 2 thanh HHCN nhiễm bệnh cạnh khu vực khối thập đỏ.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: Kiến trúc & Lắp ráp 3D -->
+        <div id="panel-arch" class="hidden flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
+            <div class="bg-slate-800/80 border border-sky-500/40 p-3.5 rounded-xl space-y-3 shadow-lg">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-sky-400 uppercase tracking-wider">🔧 Tách Rời Lắp Ráp 3D (Exploded View)</span>
+                    <span id="val-explode" class="font-mono-code text-amber-400 font-semibold">0% (Lắp khít)</span>
+                </div>
+                <input id="slider-explode" type="range" min="0" max="100" value="0" oninput="setExplodeView(this.value)" class="w-full accent-amber-400 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
+
+                <div class="pt-1 border-t border-slate-700/70">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-semibold text-cyan-300">⬆️ Tách robot khỏi mặt sân</span>
+                        <span id="val-floor-lift" class="font-mono-code text-cyan-300 font-semibold">0% (Chạm sàn)</span>
+                    </div>
+                    <input id="slider-floor-lift" type="range" min="0" max="100" value="0" oninput="setFloorLift(this.value)" class="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
+                </div>
+
+                <div class="grid grid-cols-3 gap-1.5 pt-1">
+                    <button onclick="focusPart('all')" class="py-1.5 px-2 bg-slate-700 hover:bg-slate-600 text-slate-100 rounded-lg font-medium transition cursor-pointer">🔍 Toàn bộ xe</button>
+                    <button onclick="focusPart('esp32')" class="py-1.5 px-2 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 rounded-lg font-medium transition cursor-pointer">🧠 ESP32-S3</button>
+                    <button onclick="focusPart('eye')" class="py-1.5 px-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-lg font-medium transition cursor-pointer">👁️ Mắt Camera</button>
+                    <button onclick="focusPart('chassis')" class="py-1.5 px-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-lg font-medium transition cursor-pointer">🛞 Khung &amp; Bánh</button>
+                    <button onclick="focusPart('gripper')" class="py-1.5 px-2 bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/30 rounded-lg font-medium transition cursor-pointer">🦾 Tay gắp</button>
+                    <button onclick="focusPart('suction')" class="py-1.5 px-2 bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/30 rounded-lg font-medium transition cursor-pointer">🔄 Mút 360°</button>
+                </div>
+
+                <div id="part-detail-card" class="bg-slate-950/90 border border-slate-700 p-2.5 rounded-lg space-y-1">
+                    <div id="part-title" class="font-bold text-amber-300">Tổng thể Robot SEPA ESP32</div>
+                    <div id="part-desc" class="text-slate-300 leading-relaxed">Kéo thanh trượt phía trên để bung từng lớp linh kiện theo trục đứng và trục ngang, giúp quan sát rõ bo mạch ESP32-S3, mạch công suất TB6612, động cơ giảm tốc và khớp mút cao su 360°.</div>
+                </div>
+            </div>
+
+            <div class="bg-slate-800/60 border border-slate-700/70 p-3.5 rounded-xl space-y-2">
+                <div class="font-bold text-sky-400 uppercase tracking-wider">1. Kiến Trúc Robot (Giữ nguyên kết cấu thực)</div>
+                <ul class="space-y-2 text-slate-300 leading-relaxed">
+                    <li class="bg-slate-900/70 p-2 rounded-lg border border-slate-800">
+                        <span class="font-semibold text-sky-300">🧠 ESP32-S3 + TB6612FNG + Buck 5V:</span> Lắp trên khung gầm 2 lớp kèm pin LiPo 2S có dây nguồn XT60 và cọc đồng M3.
+                    </li>
+                    <li class="bg-slate-900/70 p-2 rounded-lg border border-slate-800">
+                        <span class="font-semibold text-amber-300">👁️ Mắt ESP32-CAM OV2640 + VL53L0X ToF:</span> Gắn trên trục servo cổ SG90 nhìn xuống vùng gắp vật thể và vùng đĩa tròn Quarantine.
+                    </li>
+                    <li class="bg-slate-900/70 p-2 rounded-lg border border-slate-800">
+                        <span class="font-semibold text-emerald-300">🛞 4 Bánh Cao Su Gai + Thanh 5-IR TCRT5000:</span> Dẫn động 4 động cơ giảm tốc JGA25/N20, thanh dò line dưới mũi tự nhận diện vạch đen chữ H.
+                    </li>
+                    <li class="bg-slate-900/70 p-2 rounded-lg border border-slate-800">
+                        <span class="font-semibold text-purple-300">🦾 Tay Gắp Khớp Kép &amp; Mút Xoay 360°:</span> Giữ nguyên kết cấu 2 càng dài ôm trọn 2 đầu thanh HHCN (190 mm), nhấc lên và xoay 90° dựng đứng tại vị trí ban đầu của các cục tròn.
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // BIẾN TOÀN CỤC & CẤU HÌNH 3D (1 unit = 1 cm)
+        // ==========================================
+        let scene, camera, renderer;
+        let robotGroup, leftArmGroup, rightArmGroup;
+        let leftSuctionPivot, rightSuctionPivot;
+        let scanLaserMesh, visionConeMesh, lineSensorLeds = [];
+        let esp32LedMesh, partHighlightMarker;
+        let robotParts = {};
+        let wheelSpinMeshes = [];
+        let selectedPartKey = 'all';
+
+        // 2 Thanh HHCN nhiễm bệnh (tại vùng góc dưới-trái như bản đồ Hình 1)
+        const BAR_HOME_POSITIONS = [
+            { x: -100.5, y: 0.8, z: 35.0 }, // Thanh #1 (bên phải trong cặp)
+            { x: -109.5, y: 0.8, z: 35.0 }  // Thanh #2 (bên trái trong cặp)
+        ];
+
+        // Vị trí ban đầu của các cục tròn tại vùng Quarantine (góc trên-trái Hình 1)
+        const DISC_ORIGINAL_SPOTS = [
+            { x: -102.0, z: -45.5 },
+            { x: -89.5,  z: -38.0 },
+            { x: -101.5, z: -30.5 }
+        ];
+
+        // Đích đặt 2 thanh HHCN vào vùng vị trí ban đầu của các cục tròn
+        const BAR_TARGETS = [
+            { x: -102.0, z: -45.5, upright: true }, // Đè đúng tâm cục tròn #1
+            { x: -90.5,  z: -34.5, upright: true }  // Phủ vùng cục tròn #2 & #3
+        ];
+
+        const LAB_SLOTS = [
+            { x: -107.5, z: -11.0 },
+            { x: -107.5, z: 0.0 },
+            { x: -107.5, z: 11.0 }
+        ];
+
+        const BLACK_LINE_SEGMENTS = [
+            // Viền vùng Quarantine (trên-trái)
+            { x1: -116.5, z1: -21.5, x2: -76.0, z2: -21.5, w: 2.0 },
+            { x1: -76.0, z1: -56.0, x2: -76.0, z2: -21.5, w: 2.0 },
+            // Viền vùng góc dưới-trái (chứa 2 thanh HHCN + 10 khối thập đỏ)
+            { x1: -116.5, z1: 21.5, x2: -74.0, z2: 21.5, w: 2.0 },
+            { x1: -74.0, z1: 21.5, x2: -74.0, z2: 56.0, w: 2.0 },
+            // Mạng line chữ H giữa sân
+            { x1: -56.0, z1: -25.0, x2: -56.0, z2: 25.0, w: 2.2 },
+            { x1: -4.0,  z1: -25.0, x2: -4.0,  z2: 25.0, w: 2.2 },
+            { x1: -56.0, z1: 0.0,   x2: -4.0,  z2: 0.0,  w: 2.2 }
+        ];
+
+        let infectedBars = [];
+        let simSpeed = 1.0;
+        let lastFrameTime = performance.now();
+        const keysPressed = new Set();
+
+        let state = {
+            robotX: -48,
+            robotZ: 35,
+            robotYaw: Math.PI / 2, // Hướng mũi (-Z_local) về phía -X (sang trái, nhìn vào 2 thanh HHCN)
+            gripProgress: 0,
+            armLiftAngle: 0,
+            suctionRollAngle: 0,
+            explodeProgress: 0,
+            floorLiftProgress: 0,
+            attachedBarIdx: -1,
+            deliveredCount: 0,
+            scanning: false,
+            autoRunning: false,
+            followCamera: false
+        };
+
+        // Tham số điều khiển Camera quỹ đạo (Orbit)
+        let isDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+        let cameraSpherical = {
+            radius: 138,
+            theta: 0.35,
+            phi: Math.PI / 3.4
+        };
+        let cameraTarget = new THREE.Vector3(-76, 2, 0);
+
+        // ==========================================
+        // KHỞI TẠO CẢNH 3D (THREE.JS r128)
+        // ==========================================
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x090d16);
+            scene.fog = new THREE.FogExp2(0x090d16, 0.0022);
+
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.5, 1000);
+            updateCameraPosition();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.68));
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.05);
+            dirLight.position.set(40, 120, 65);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.set(2048, 2048);
+            dirLight.shadow.camera.near = 15;
+            dirLight.shadow.camera.far = 300;
+            const d = 135;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.0005;
+            scene.add(dirLight);
+
+            const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.38);
+            rimLight.position.set(-120, 60, -70);
+            scene.add(rimLight);
+
+            buildArenaAndTarget();
+            buildRobotAndGripper();
+            setupInteractionEvents(container);
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', e => keysPressed.add(e.code));
+            window.addEventListener('keyup', e => keysPressed.delete(e.code));
+            animate();
+        }
+
+        // ==========================================
+        // TEXTURES SÂN ĐẤU & LINH KIỆN
+        // ==========================================
+        function createBiohazardTexture(bgColor = '#111827', fgColor = '#f8fafc', w = 512, h = 256) {
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, w, h);
+
+            const cx = w / 2, cy = h / 2;
+            const s = Math.min(w, h) / 256;
+            ctx.strokeStyle = fgColor;
+            ctx.fillStyle = fgColor;
+            ctx.lineWidth = 10 * s;
+
+            for (let i = 0; i < 3; i++) {
+                const angle = (i * 2 * Math.PI) / 3 - Math.PI / 2;
+                const ox = cx + Math.cos(angle) * 28 * s;
+                const oy = cy + Math.sin(angle) * 28 * s;
+                ctx.beginPath();
+                ctx.arc(ox, oy, 36 * s, 0, Math.PI * 2);
+                ctx.stroke();
+
+                const ix = cx + Math.cos(angle) * 42 * s;
+                const iy = cy + Math.sin(angle) * 42 * s;
+                ctx.fillStyle = bgColor;
+                ctx.beginPath();
+                ctx.arc(ix, iy, 22 * s, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.strokeStyle = fgColor;
+            ctx.lineWidth = 7 * s;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 24 * s, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.fillStyle = bgColor;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 11 * s, 0, Math.PI * 2);
+            ctx.fill();
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createRedCrossTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(50, 24, 28, 80);
+            ctx.fillRect(24, 50, 80, 28);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createPointsSignTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, 256, 256);
+            ctx.fillStyle = '#7ac143';
+            ctx.beginPath();
+            ctx.arc(128, 95, 72, Math.PI * 0.82, Math.PI * 0.18, false);
+            ctx.lineTo(128, 235);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 28px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('TARGET', 128, 88);
+            ctx.font = 'bold 24px Inter, sans-serif';
+            ctx.fillText('+POINTS', 128, 122);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createBatteryLabelTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(0, 0, 256, 128);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(0, 0, 256, 24);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 16px Inter, sans-serif';
+            ctx.fillText('LiPo 2S 7.4V 2200mAh', 14, 18);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 22px JetBrains Mono, monospace';
+            ctx.fillText('30C HIGH DISCHARGE', 14, 72);
+            ctx.font = '14px Inter, sans-serif';
+            ctx.fillStyle = '#bae6fd';
+            ctx.fillText('SEPA ROBOT POWER PACK', 14, 102);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function sampleBlackLine(x, z) {
+            for (const s of BLACK_LINE_SEGMENTS) {
+                const dx = s.x2 - s.x1;
+                const dz = s.z2 - s.z1;
+                const lenSq = dx * dx + dz * dz;
+                let t = ((x - s.x1) * dx + (z - s.z1) * dz) / lenSq;
+                t = Math.max(0, Math.min(1, t));
+                const px = s.x1 + t * dx;
+                const pz = s.z1 + t * dz;
+                if (Math.hypot(x - px, z - pz) <= s.w * 0.58) return true;
+            }
+            return false;
+        }
+
+        // ==========================================
+        // DỰNG BÀN ĐẤU ROBOTICS FOR GOOD YOUTH CHALLENGE (NHƯ HÌNH 1 & 2)
+        // ==========================================
+        function buildArenaAndTarget() {
+            const width = 236.2, depth = 114.3, wallH = 7.0, wallT = 1.8;
+            const halfW = width / 2, halfD = depth / 2;
+
+            // Sàn bàn đấu trắng
+            const floor = new THREE.Mesh(
+                new THREE.BoxGeometry(width, 1.0, depth),
+                new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72 })
+            );
+            floor.position.set(0, -0.5, 0);
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Tường bao trắng xung quanh
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+            [
+                [width + wallT * 2, wallH, wallT, 0, wallH / 2, -halfD - wallT / 2],
+                [width + wallT * 2, wallH, wallT, 0, wallH / 2, halfD + wallT / 2],
+                [wallT, wallH, depth, -halfW - wallT / 2, wallH / 2, 0],
+                [wallT, wallH, depth, halfW + wallT / 2, wallH / 2, 0]
+            ].forEach(([w, h, d, x, y, z]) => {
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+                wall.position.set(x, y, z);
+                wall.castShadow = true;
+                wall.receiveShadow = true;
+                scene.add(wall);
+            });
+
+            // Các đường line băng keo đen
+            const tapeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55 });
+            BLACK_LINE_SEGMENTS.forEach(seg => {
+                const len = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
+                const angle = Math.atan2(seg.z2 - seg.z1, seg.x2 - seg.x1);
+                const tape = new THREE.Mesh(new THREE.BoxGeometry(len + seg.w * 0.4, 0.04, seg.w), tapeMat);
+                tape.position.set((seg.x1 + seg.x2) / 2, 0.02, (seg.z1 + seg.z2) / 2);
+                tape.rotation.y = -angle;
+                tape.receiveShadow = true;
+                scene.add(tape);
+            });
+
+            // Vạch đỏ phía phải giống Hình 1
+            const redTape = new THREE.Mesh(
+                new THREE.BoxGeometry(2.0, 0.04, 64.0),
+                new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
+            );
+            redTape.position.set(66.0, 0.02, 0.0);
+            scene.add(redTape);
+
+            // Tấm xám Laboratory khoét thật 3 lỗ tròn Ø60 mm (ExtrudeGeometry)
+            const labShape = new THREE.Shape();
+            labShape.moveTo(-116.5, -20.5);
+            labShape.lineTo(-98.5, -20.5);
+            labShape.lineTo(-98.5, 20.5);
+            labShape.lineTo(-116.5, 20.5);
+            labShape.closePath();
+
+            LAB_SLOTS.forEach(slot => {
+                const hole = new THREE.Path();
+                hole.absarc(slot.x, -slot.z, 3.0, 0, Math.PI * 2, true);
+                labShape.holes.push(hole);
+            });
+
+            const labMesh = new THREE.Mesh(
+                new THREE.ExtrudeGeometry(labShape, {
+                    depth: 1.05,
+                    bevelEnabled: true,
+                    bevelThickness: 0.06,
+                    bevelSize: 0.06,
+                    bevelSegments: 2,
+                    curveSegments: 32
+                }),
+                new THREE.MeshStandardMaterial({ color: 0x7c8685, roughness: 0.52, metalness: 0.08 })
+            );
+            labMesh.rotation.x = -Math.PI / 2;
+            labMesh.castShadow = true;
+            labMesh.receiveShadow = true;
+            scene.add(labMesh);
+
+            // 3 cục tròn đen (Ø56 mm) đã nằm gọn trong 3 lỗ Laboratory (giống Hình 2)
+            const discTopTex = createBiohazardTexture('#15171c', '#f8fafc', 256, 256);
+            const discSideMat = new THREE.MeshStandardMaterial({ color: 0x17191f, roughness: 0.55 });
+            const discTopMat = new THREE.MeshStandardMaterial({ map: discTopTex, roughness: 0.45 });
+            LAB_SLOTS.forEach(slot => {
+                const disc = new THREE.Mesh(
+                    new THREE.CylinderGeometry(2.8, 2.8, 0.85, 32),
+                    [discSideMat, discTopMat, discSideMat]
+                );
+                disc.position.set(slot.x, 0.425, slot.z);
+                disc.castShadow = true;
+                scene.add(disc);
+            });
+
+            // Vùng Quarantine góc trên-trái: Đánh dấu vị trí ban đầu của 3 cục tròn (nơi đặt thanh HHCN)
+            const ghostTex = createBiohazardTexture('#e2e8f0', '#94a3b8', 256, 256);
+            DISC_ORIGINAL_SPOTS.forEach(pt => {
+                const spotDisk = new THREE.Mesh(
+                    new THREE.CircleGeometry(2.8, 32),
+                    new THREE.MeshBasicMaterial({ map: ghostTex, transparent: true, opacity: 0.65 })
+                );
+                spotDisk.rotation.x = -Math.PI / 2;
+                spotDisk.position.set(pt.x, 0.03, pt.z);
+                scene.add(spotDisk);
+
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(2.85, 3.15, 32),
+                    new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.set(pt.x, 0.04, pt.z);
+                scene.add(ring);
+            });
+
+            // Biển chỉ dẫn +POINTS phía trên vùng đích
+            const signMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(11, 11),
+                new THREE.MeshBasicMaterial({ map: createPointsSignTexture(), transparent: true, side: THREE.DoubleSide })
+            );
+            signMesh.position.set(-96, 13, -38);
+            scene.add(signMesh);
+
+            // Các chốt màu vàng, xanh lá, đỏ hai bên mạng chữ H (như Hình 1)
+            const pinSpecs = [
+                { z: -42, c: 0xfacc15 }, { z: -33, c: 0x15803d }, { z: -24, c: 0xdc2626 },
+                { z: 24,  c: 0xdc2626 }, { z: 33,  c: 0x15803d }, { z: 42,  c: 0xfacc15 }
+            ];
+            [-42, -16].forEach(px => {
+                pinSpecs.forEach(p => {
+                    const pin = new THREE.Mesh(
+                        new THREE.CylinderGeometry(1.1, 1.3, 2.6, 16),
+                        new THREE.MeshStandardMaterial({ color: p.c, roughness: 0.35 })
+                    );
+                    pin.position.set(px, 1.3, p.z);
+                    pin.castShadow = true;
+                    scene.add(pin);
+                });
+            });
+
+            // 10 khối thập đỏ xếp gọn ở góc dưới-trái (2 hàng x 5 cột, chừa hành lang vào gắp 2 thanh HHCN)
+            const crossTex = createRedCrossTexture();
+            const cTop = new THREE.MeshStandardMaterial({ map: crossTex, roughness: 0.4 });
+            const cSide = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+            const cMats = [cSide, cSide, cTop, cSide, cSide, cSide];
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 5; col++) {
+                    const cube = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.5, 2.5), cMats);
+                    cube.position.set(-95.0 + col * 3.8, 1.25, 49.0 + row * 3.8);
+                    cube.castShadow = true;
+                    scene.add(cube);
+                }
+            }
+
+            // 2 THANH HHCN NHIỄM BỆNH (19 x 1.6 x 5.2 cm — giữ nguyên kích thước cho tay gắp 360°)
+            const bioTex = createBiohazardTexture('#111827', '#f8fafc', 512, 256);
+            const barSideMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.42 });
+            const barFaceMat = new THREE.MeshStandardMaterial({ map: bioTex, roughness: 0.38 });
+            const barMats = [barSideMat, barSideMat, barFaceMat, barFaceMat, barSideMat, barSideMat];
+
+            infectedBars = BAR_HOME_POSITIONS.map((pos, idx) => {
+                const g = new THREE.Group();
+                const barMesh = new THREE.Mesh(new THREE.BoxGeometry(19, 1.6, 5.2), barMats);
+                barMesh.castShadow = true;
+                barMesh.receiveShadow = true;
+                g.add(barMesh);
+
+                // Đặt nằm dọc theo trục Z tại góc dưới-trái (yaw = PI/2)
+                g.position.set(pos.x, pos.y, pos.z);
+                g.rotation.set(0, Math.PI / 2, 0);
+                scene.add(g);
+                return { id: idx, mesh: g, placed: false };
+            });
+        }
+
+        // ==========================================
+        // XÂY DỰNG ROBOT ESP32 (GIỮ NGUYÊN CẤU TRÚC, TĂNG ĐỘ CHÂN THẬT)
+        // ==========================================
+        function buildRobotAndGripper() {
+            robotGroup = new THREE.Group();
+            robotParts = {};
+            wheelSpinMeshes = [];
+
+            const metalDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 });
+            const aluminumMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.82 });
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.3, metalness: 0.85 });
+            const pcbDarkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
+
+            // 1. Khung gầm 2 tầng chân thật + Pin LiPo + TB6612 + Buck LM2596
+            const chassisGroup = new THREE.Group();
+            const chassisMat = new THREE.MeshStandardMaterial({ color: 0x263143, roughness: 0.42, metalness: 0.55 });
+            const lowerPlate = new THREE.Mesh(new THREE.BoxGeometry(16, 0.6, 18), chassisMat);
+            lowerPlate.position.set(0, 1.5, 8);
+            lowerPlate.castShadow = true;
+            lowerPlate.receiveShadow = true;
+            chassisGroup.add(lowerPlate);
+
+            const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.55, 17.4), metalDarkMat);
+            mainDeck.position.set(0, 4.15, 8);
+            mainDeck.castShadow = true;
+            chassisGroup.add(mainDeck);
+
+            // Thanh sườn hai bên & ốc M3 ở 4 góc khung
+            [-7.4, 7.4].forEach(sx => {
+                const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 17.2), chassisMat);
+                sideRail.position.set(sx, 2.8, 8);
+                sideRail.castShadow = true;
+                chassisGroup.add(sideRail);
+                [0.2, 15.8].forEach(sz => {
+                    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.25, 6), aluminumMat);
+                    bolt.position.set(sx - Math.sign(sx) * 0.6, 4.5, sz);
+                    chassisGroup.add(bolt);
+                });
+            });
+
+            // Pin LiPo 2S có nhãn + dây đai Velcro + đầu nối XT60 vàng
+            const batteryMat = new THREE.MeshStandardMaterial({ map: createBatteryLabelTexture(), roughness: 0.4 });
+            const batteryMesh = new THREE.Mesh(new THREE.BoxGeometry(9.2, 2.0, 5.2), batteryMat);
+            batteryMesh.position.set(0, 2.8, 13.5);
+            batteryMesh.castShadow = true;
+            chassisGroup.add(batteryMesh);
+
+            const strap = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.15, 5.45), pcbDarkMat);
+            strap.position.set(0, 2.8, 13.5);
+            chassisGroup.add(strap);
+
+            const xt60 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 0.9), brassMat);
+            xt60.position.set(5.4, 2.5, 13.5);
+            chassisGroup.add(xt60);
+
+            // Driver động cơ TB6612FNG + Mạch hạ áp Buck LM2596 bên trong tầng dưới
+            const tb6612 = new THREE.Mesh(
+                new THREE.BoxGeometry(2.8, 0.3, 2.6),
+                new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.35 })
+            );
+            tb6612.position.set(-4.2, 2.0, 8.2);
+            chassisGroup.add(tb6612);
+
+            const buckPcb = new THREE.Mesh(
+                new THREE.BoxGeometry(4.2, 0.28, 2.2),
+                new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4 })
+            );
+            buckPcb.position.set(4.0, 2.0, 8.2);
+            chassisGroup.add(buckPcb);
+            const inductor = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.6, 16), pcbDarkMat);
+            inductor.position.set(3.4, 2.4, 8.2);
+            chassisGroup.add(inductor);
+
+            robotGroup.add(chassisGroup);
+            robotParts.chassis = { mesh: chassisGroup, basePos: new THREE.Vector3(0, 0, 0), offset: new THREE.Vector3(0, 0, 0) };
+
+            // 4 Bánh xe gai cao su + mâm nan hoa + động cơ giảm tốc hộp số đồng
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 });
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.32, metalness: 0.35 });
+            const motorMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.82, roughness: 0.22 });
+            const wheelConfigs = [
+                { key: 'wheelFL', pos: [-9, 2.6, 2], side: -1 },
+                { key: 'wheelFR', pos: [9, 2.6, 2], side: 1 },
+                { key: 'wheelBL', pos: [-9, 2.6, 14], side: -1 },
+                { key: 'wheelBR', pos: [9, 2.6, 14], side: 1 }
+            ];
+            wheelConfigs.forEach(cfg => {
+                const wGroup = new THREE.Group();
+                wGroup.position.set(...cfg.pos);
+
+                const spinGroup = new THREE.Group();
+                const tire = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.55, 1.85, 28), tireMat);
+                tire.rotation.z = Math.PI / 2;
+                tire.castShadow = true;
+                spinGroup.add(tire);
+
+                // Gai lốp cao su xung quanh bánh
+                for (let t = 0; t < 12; t++) {
+                    const a = (t / 12) * Math.PI * 2;
+                    const tread = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 0.32), tireMat);
+                    tread.position.set(0, Math.cos(a) * 2.56, Math.sin(a) * 2.56);
+                    tread.rotation.x = -a;
+                    spinGroup.add(tread);
+                }
+
+                // Mâm bánh xe cam + 5 nan hoa + ốc trục
+                const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 1.9, 20), rimMat);
+                rim.rotation.z = Math.PI / 2;
+                spinGroup.add(rim);
+
+                for (let s = 0; s < 3; s++) {
+                    const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.94, 2.7, 0.28), metalDarkMat);
+                    spoke.rotation.x = (s * Math.PI) / 3;
+                    spinGroup.add(spoke);
+                }
+
+                const hubNut = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 2.05, 6), aluminumMat);
+                hubNut.rotation.z = Math.PI / 2;
+                spinGroup.add(hubNut);
+
+                wGroup.add(spinGroup);
+                wheelSpinMeshes.push(spinGroup);
+
+                // Động cơ JGA25 + hộp số đồng + nắp encoder đen
+                const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 2.7, 16), motorMat);
+                motor.rotation.z = Math.PI / 2;
+                motor.position.x = -cfg.side * 2.1;
+                wGroup.add(motor);
+
+                const gearbox = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.9, 16), brassMat);
+                gearbox.rotation.z = Math.PI / 2;
+                gearbox.position.x = -cfg.side * 1.1;
+                wGroup.add(gearbox);
+
+                const encCap = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.45, 16), pcbDarkMat);
+                encCap.rotation.z = Math.PI / 2;
+                encCap.position.x = -cfg.side * 3.55;
+                wGroup.add(encCap);
+
+                robotGroup.add(wGroup);
+                robotParts[cfg.key] = { mesh: wGroup, basePos: new THREE.Vector3(...cfg.pos), offset: new THREE.Vector3(cfg.side * 5.5, 0, 0) };
+            });
+
+            // 2. Cụm Bo mạch ESP32-S3 chi tiết (Chân cắm vàng, RF shield, USB-C, nút nhấn, cọc đồng M3)
+            const espGroup = new THREE.Group();
+            espGroup.position.set(0, 4.9, 9);
+
+            const espBoard = new THREE.Mesh(
+                new THREE.BoxGeometry(5.5, 0.32, 7.6),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 })
+            );
+            espBoard.castShadow = true;
+            espGroup.add(espBoard);
+
+            // 2 dãy chân cắm header vàng
+            [-2.35, 2.35].forEach(hx => {
+                const headerBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 6.8), pcbDarkMat);
+                headerBar.position.set(hx, 0.28, 0.1);
+                espGroup.add(headerBar);
+                for (let p = -3.0; p <= 3.0; p += 0.5) {
+                    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, 0.12), brassMat);
+                    pin.position.set(hx, 0.42, p);
+                    espGroup.add(pin);
+                }
+            });
+
+            const espChip = new THREE.Mesh(
+                new THREE.BoxGeometry(2.7, 0.38, 2.7),
+                new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.88, roughness: 0.18 })
+            );
+            espChip.position.set(0, 0.35, -0.7);
+            espGroup.add(espChip);
+
+            // Anten PCB + cổng USB-C + 2 nút micro-switch
+            const antPatch = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.08, 1.0), brassMat);
+            antPatch.position.set(0, 0.2, -2.7);
+            espGroup.add(antPatch);
+
+            const usbC = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.38, 0.9), aluminumMat);
+            usbC.position.set(0, 0.32, 3.35);
+            espGroup.add(usbC);
+
+            [-1.0, 1.0].forEach(bx => {
+                const btn = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.45), aluminumMat);
+                btn.position.set(bx, 0.28, 2.4);
+                espGroup.add(btn);
+            });
+
+            esp32LedMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.28, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0x10b981 })
+            );
+            esp32LedMesh.position.set(1.6, 0.32, 1.4);
+            espGroup.add(esp32LedMesh);
+
+            const standoffGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.9, 12);
+            [[-2.2, -0.5, -3.2], [2.2, -0.5, -3.2], [-2.2, -0.5, 3.2], [2.2, -0.5, 3.2]].forEach(sp => {
+                const st = new THREE.Mesh(standoffGeo, brassMat);
+                st.position.set(...sp);
+                espGroup.add(st);
+            });
+
+            robotGroup.add(espGroup);
+            robotParts.esp32 = { mesh: espGroup, basePos: new THREE.Vector3(0, 4.9, 9), offset: new THREE.Vector3(0, 7.5, 3) };
+
+            // Cảm biến quét Laser ToF VL53L0X (PCB tím + mắt phát/thu laser)
+            const lidarGroup = new THREE.Group();
+            lidarGroup.position.set(0, 4.8, -0.6);
+            const lidarPcb = new THREE.Mesh(
+                new THREE.BoxGeometry(4.0, 1.5, 0.35),
+                new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.35 })
+            );
+            lidarGroup.add(lidarPcb);
+            const tofChip = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 0.65, 0.32),
+                new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.4 })
+            );
+            tofChip.position.set(0, 0, -0.25);
+            lidarGroup.add(tofChip);
+            robotGroup.add(lidarGroup);
+            robotParts.lidar = { mesh: lidarGroup, basePos: new THREE.Vector3(0, 4.8, -0.6), offset: new THREE.Vector3(0, 3.5, -5.5) };
+
+            // 3. Cụm Mắt Thị Giác (ESP32-CAM trên cổ Servo SG90 + ống kính quang học)
+            const eyeAssembly = new THREE.Group();
+            eyeAssembly.position.set(0, 4.4, 3.5);
+
+            const eyeMast = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.45, 0.62, 4.2, 16),
+                new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.72 })
+            );
+            eyeMast.position.set(0, 2.2, 0);
+            eyeAssembly.add(eyeMast);
+
+            // Servo cổ SG90 xanh dương
+            const neckServo = new THREE.Mesh(
+                new THREE.BoxGeometry(1.6, 1.4, 2.2),
+                new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
+            );
+            neckServo.position.set(0, 4.1, 0);
+            eyeAssembly.add(neckServo);
+
+            const cameraHead = new THREE.Group();
+            cameraHead.position.set(0, 5.1, -0.3);
+            cameraHead.rotation.x = -0.35;
+
+            const camBody = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.4, 1.8), pcbDarkMat);
+            camBody.castShadow = true;
+            cameraHead.add(camBody);
+
+            const lensBarrel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.85, 0.95, 1.0, 24),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.25 })
+            );
+            lensBarrel.rotation.x = Math.PI / 2;
+            lensBarrel.position.set(0, 0, -1.1);
+            cameraHead.add(lensBarrel);
+
+            const camLens = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.62, 0.62, 0.2, 24),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.95, roughness: 0.05 })
+            );
+            camLens.rotation.x = Math.PI / 2;
+            camLens.position.set(0, 0, -1.55);
+            cameraHead.add(camLens);
+
+            eyeAssembly.add(cameraHead);
+            robotGroup.add(eyeAssembly);
+            robotParts.eye = { mesh: eyeAssembly, basePos: new THREE.Vector3(0, 4.4, 3.5), offset: new THREE.Vector3(0, 10.5, -2) };
+
+            // Vùng quét thị giác (FOV Cone)
+            visionConeMesh = new THREE.Mesh(
+                new THREE.ConeGeometry(11, 26, 4, 1, true),
+                new THREE.MeshBasicMaterial({
+                    color: 0xf59e0b,
+                    transparent: true,
+                    opacity: 0.07,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                })
+            );
+            visionConeMesh.rotation.x = Math.PI / 2 - 0.35;
+            visionConeMesh.rotation.y = Math.PI / 4;
+            visionConeMesh.position.set(0, 4.6, -8.5);
+            robotGroup.add(visionConeMesh);
+
+            // 4. Cụm Cảm Biến Dò Đường 5 Mắt Hồng Ngoại (TCRT5000)
+            const lineGroup = new THREE.Group();
+            lineGroup.position.set(0, 0.85, -1.2);
+
+            const lineBar = new THREE.Mesh(
+                new THREE.BoxGeometry(11.4, 0.35, 1.8),
+                new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4 })
+            );
+            lineGroup.add(lineBar);
+
+            lineSensorLeds = [];
+            for (let i = -2; i <= 2; i++) {
+                const housing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.65), pcbDarkMat);
+                housing.position.set(i * 2.1, -0.25, 0);
+                lineGroup.add(housing);
+
+                const led = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.24, 12, 12),
+                    new THREE.MeshBasicMaterial({ color: 0x334155 })
+                );
+                led.position.set(i * 2.1, 0.25, 0);
+                lineGroup.add(led);
+                lineSensorLeds.push(led);
+            }
+            robotGroup.add(lineGroup);
+            robotParts.line = { mesh: lineGroup, basePos: new THREE.Vector3(0, 0.85, -1.2), offset: new THREE.Vector3(0, -0.3, -8.5) };
+
+            // Chùm tia Laser quét vật thể
+            scanLaserMesh = new THREE.Mesh(
+                new THREE.ConeGeometry(8, 22, 32, 1, true),
+                new THREE.MeshBasicMaterial({
+                    color: 0x38bdf8,
+                    transparent: true,
+                    opacity: 0.0,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                })
+            );
+            scanLaserMesh.rotation.x = Math.PI / 2;
+            scanLaserMesh.position.set(0, 3.5, -11.5);
+            robotGroup.add(scanLaserMesh);
+
+            // 5. Cụm Tay Gắp Khớp Kép & Mút Cao Su Xoay 360° (GIỮ NGUYÊN KẾT CẤU!)
+            const armMasterPivot = new THREE.Group();
+            armMasterPivot.name = "armMasterPivot";
+            armMasterPivot.position.set(0, 3.5, 1);
+            robotGroup.add(armMasterPivot);
+            robotParts.gripper = { mesh: armMasterPivot, basePos: new THREE.Vector3(0, 3.5, 1), offset: new THREE.Vector3(0, 2.5, -9.5) };
+
+            const armBlueMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32, metalness: 0.28 });
+            const armAccentMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4, metalness: 0.45 });
+            const holderGreenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.38, metalness: 0.15 });
+            const rubberPadMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.88 });
+            const rubberRimMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.92 });
+            const servoBlueMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38 });
+
+            const centerBridge = new THREE.Mesh(new THREE.BoxGeometry(14, 3.5, 5), armBlueMat);
+            centerBridge.position.set(0, 0, -1);
+            centerBridge.castShadow = true;
+            armMasterPivot.add(centerBridge);
+
+            // Servo nâng MG996R + bích trục giữa bridge
+            const liftServoBody = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.2, 3.8), servoBlueMat);
+            liftServoBody.position.set(0, 2.2, -1);
+            liftServoBody.castShadow = true;
+            armMasterPivot.add(liftServoBody);
+
+            const liftServoHorn = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.4, 20), aluminumMat);
+            liftServoHorn.rotation.z = Math.PI / 2;
+            liftServoHorn.position.set(2.2, 2.2, -1);
+            armMasterPivot.add(liftServoHorn);
+
+            // Hàm tạo 1 càng tay gắp chân thật (giữ đúng tọa độ và kích thước)
+            function populateArm(armGroup, sideSign, suctionPivot, partKey) {
+                // Servo kẹp tại khớp vai
+                const shoulderServo = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.8, 2.8), servoBlueMat);
+                shoulderServo.position.set(0, 0, 0);
+                armGroup.add(shoulderServo);
+                const jointPin = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 4.1, 16), aluminumMat);
+                armGroup.add(jointPin);
+
+                // Thanh vai chéo + gân tăng cứng nhôm
+                const shoulderBar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.5, 12), armBlueMat);
+                shoulderBar.position.set(sideSign * 4.5, 0, -5.5);
+                shoulderBar.rotation.y = -sideSign * (Math.PI / 4.2);
+                shoulderBar.castShadow = true;
+                armGroup.add(shoulderBar);
+
+                const shoulderRib = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 11.2), armAccentMat);
+                shoulderRib.position.set(sideSign * 4.5, 1.5, -5.5);
+                shoulderRib.rotation.y = -sideSign * (Math.PI / 4.2);
+                armGroup.add(shoulderRib);
+
+                // Thanh vươn dọc + chốt khớp khuỷu
+                const elbowPin = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 3.9, 16), aluminumMat);
+                elbowPin.position.set(sideSign * 8.6, 0, -9.8);
+                armGroup.add(elbowPin);
+
+                const reachBar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.5, 14), armBlueMat);
+                reachBar.position.set(sideSign * 8.8, 0, -16.5);
+                reachBar.castShadow = true;
+                armGroup.add(reachBar);
+
+                const reachRail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 13.0), aluminumMat);
+                reachRail.position.set(sideSign * 8.8, 1.55, -16.5);
+                armGroup.add(reachRail);
+
+                // Gối đỡ trục xoay 360° (màu xanh lá) + thân servo 360°
+                const axisHolder = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.5, 6), holderGreenMat);
+                axisHolder.position.set(sideSign * 7.5, 0, -21);
+                axisHolder.castShadow = true;
+                armGroup.add(axisHolder);
+
+                const rotServo = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 3.6, 20), servoBlueMat);
+                rotServo.rotation.z = Math.PI / 2;
+                rotServo.position.set(sideSign * 6.5, 0, -21);
+                armGroup.add(rotServo);
+
+                // Cụm đĩa mút cao su xoay 360°
+                suctionPivot.position.set(sideSign * 3.2, 0, -21);
+                robotParts[partKey] = {
+                    mesh: suctionPivot,
+                    basePos: new THREE.Vector3(sideSign * 3.2, 0, -21),
+                    offset: new THREE.Vector3(sideSign * 4.5, 0, 0)
+                };
+
+                const alumHub = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.7, 24), aluminumMat);
+                alumHub.rotation.z = Math.PI / 2;
+                alumHub.position.x = sideSign * 0.65;
+                suctionPivot.add(alumHub);
+
+                const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 3.2, 16), aluminumMat);
+                shaft.rotation.z = Math.PI / 2;
+                shaft.position.x = sideSign * 1.9;
+                suctionPivot.add(shaft);
+
+                const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 1.0, 36), rubberPadMat);
+                pad.rotation.z = Math.PI / 2;
+                pad.castShadow = true;
+                suctionPivot.add(pad);
+
+                // Gờ mút cao su đồng tâm giúp nhìn chân thật khi xoay 360°
+                const padRing = new THREE.Mesh(new THREE.TorusGeometry(2.85, 0.25, 10, 32), rubberRimMat);
+                padRing.rotation.y = Math.PI / 2;
+                padRing.position.x = -sideSign * 0.48;
+                suctionPivot.add(padRing);
+
+                const indicator = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.45, 5.4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+                suctionPivot.add(indicator);
+
+                armGroup.add(suctionPivot);
+            }
+
+            leftArmGroup = new THREE.Group();
+            leftArmGroup.position.set(-6.5, 0, 0);
+            leftSuctionPivot = new THREE.Group();
+            populateArm(leftArmGroup, -1, leftSuctionPivot, 'suctionLeft');
+            armMasterPivot.add(leftArmGroup);
+
+            rightArmGroup = new THREE.Group();
+            rightArmGroup.position.set(6.5, 0, 0);
+            rightSuctionPivot = new THREE.Group();
+            populateArm(rightArmGroup, 1, rightSuctionPivot, 'suctionRight');
+            armMasterPivot.add(rightArmGroup);
+
+            robotGroup.position.set(state.robotX, 0, state.robotZ);
+            scene.add(robotGroup);
+
+            // Mốc định vị 3D (Beacon) khi chọn linh kiện ở Tab Kiến trúc
+            const markerGroup = new THREE.Group();
+            const ringMesh = new THREE.Mesh(
+                new THREE.RingGeometry(1.8, 2.4, 32),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+            );
+            ringMesh.rotation.x = -Math.PI / 2;
+            const pinMesh = new THREE.Mesh(
+                new THREE.ConeGeometry(0.9, 2.2, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+            );
+            pinMesh.rotation.x = Math.PI;
+            pinMesh.position.y = 2.2;
+            markerGroup.add(ringMesh);
+            markerGroup.add(pinMesh);
+            markerGroup.visible = false;
+            robotGroup.add(markerGroup);
+            partHighlightMarker = markerGroup;
+        }
+
+        // ==========================================
+        // ĐỘNG HỌC ROBOT & ĐỒNG BỘ THANH HHCN
+        // ==========================================
+        function updateKinematics() {
+            if (!robotGroup) return;
+
+            robotGroup.position.x = state.robotX;
+            robotGroup.position.y = (state.floorLiftProgress || 0) * 14;
+            robotGroup.position.z = state.robotZ;
+            robotGroup.rotation.y = state.robotYaw;
+
+            const exp = state.explodeProgress || 0;
+            Object.values(robotParts).forEach(part => {
+                if (part && part.mesh) {
+                    part.mesh.position.copy(part.basePos).addScaledVector(part.offset, exp);
+                }
+            });
+
+            // Mở rộng nhẹ (-0.06 rad) khi ở 0% để vượt qua 2 đầu thanh HHCN, ép chặt (+0.015 rad) ở 100%
+            const clampAngle = -0.06 + state.gripProgress * 0.075;
+            leftArmGroup.rotation.y = -clampAngle;
+            rightArmGroup.rotation.y = clampAngle;
+
+            const armMasterPivot = robotGroup.getObjectByName("armMasterPivot");
+            if (armMasterPivot) {
+                armMasterPivot.rotation.x = state.armLiftAngle;
+            }
+
+            leftSuctionPivot.rotation.x = state.suctionRollAngle;
+            rightSuctionPivot.rotation.x = state.suctionRollAngle;
+
+            // Đồng bộ thanh HHCN đang được kẹp giữa 2 mút cao su
+            if (state.attachedBarIdx >= 0 && infectedBars[state.attachedBarIdx]) {
+                leftSuctionPivot.updateMatrixWorld(true);
+                rightSuctionPivot.updateMatrixWorld(true);
+                const pLeft = new THREE.Vector3();
+                const pRight = new THREE.Vector3();
+                leftSuctionPivot.getWorldPosition(pLeft);
+                rightSuctionPivot.getWorldPosition(pRight);
+
+                const bar = infectedBars[state.attachedBarIdx];
+                bar.mesh.position.addVectors(pLeft, pRight).multiplyScalar(0.5);
+                bar.mesh.rotation.order = 'YXZ';
+                bar.mesh.rotation.set(state.suctionRollAngle, state.robotYaw, 0);
+            }
+
+            updateTelemetryUI();
+        }
+
+        function computeToFDistanceMm() {
+            // Mũi robot hướng theo (-sin(yaw), -cos(yaw))
+            const dx = -Math.sin(state.robotYaw);
+            const dz = -Math.cos(state.robotYaw);
+            const sx = state.robotX + dx * 2;
+            const sz = state.robotZ + dz * 2;
+            let minT = 150;
+            if (Math.abs(dx) > 1e-4) {
+                const tx = ((dx > 0 ? 118.1 : -118.1) - sx) / dx;
+                if (tx > 0 && tx < minT) minT = tx;
+            }
+            if (Math.abs(dz) > 1e-4) {
+                const tz = ((dz > 0 ? 57.15 : -57.15) - sz) / dz;
+                if (tz > 0 && tz < minT) minT = tz;
+            }
+            return Math.round(minT * 10);
+        }
+
+        function updateTelemetryUI() {
+            document.getElementById('sensor-dist').textContent =
+                state.attachedBarIdx >= 0 ? "15 mm (KẸP CHẶT)" : `${computeToFDistanceMm()} mm`;
+
+            const deg = Math.round(((state.suctionRollAngle * 180) / Math.PI) % 360);
+            let poseLabel = "Nằm ngang";
+            if (Math.abs(deg - 90) <= 5 || Math.abs(deg - 270) <= 5) poseLabel = "Dựng đứng 90°";
+            else if (deg > 0) poseLabel = "Đang xoay";
+            document.getElementById('sensor-angle').textContent = `${deg}° (${poseLabel})`;
+
+            // Đọc 5 mắt cảm biến line theo tọa độ thực tế trên sân
+            const cosY = Math.cos(state.robotYaw);
+            const sinY = Math.sin(state.robotYaw);
+            let bits = '';
+            for (let i = 0; i < 5; i++) {
+                const lx = (i - 2) * 2.1;
+                const lz = -1.2;
+                const wx = state.robotX + lx * cosY + lz * sinY;
+                const wz = state.robotZ - lx * sinY + lz * cosY;
+                const onLine = sampleBlackLine(wx, wz);
+                bits += onLine ? '1' : '0';
+                if (lineSensorLeds[i]) {
+                    lineSensorLeds[i].material.color.setHex(onLine ? 0xef4444 : 0x334155);
+                }
+            }
+            document.getElementById('sensor-line').textContent = bits;
+        }
+
+        // ==========================================
+        // EXPLODED VIEW & FOCUS LINH KIỆN
+        // ==========================================
+        const PART_GROUP_MAP = {
+            esp32: ['esp32'],
+            eye: ['eye', 'lidar'],
+            chassis: ['chassis', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR', 'line'],
+            gripper: ['gripper'],
+            suction: ['suctionLeft', 'suctionRight']
+        };
+
+        const PART_INFO = {
+            all: {
+                title: "Tổng thể Robot SEPA ESP32",
+                desc: "Kéo thanh trượt phía trên để bung từng lớp linh kiện, hoặc tách robot lên khỏi mặt sân để soi rõ vị trí bắt ốc, mạch công suất và khớp mút cao su 360°."
+            },
+            esp32: {
+                title: "🧠 Khối Điều Khiển Trung Tâm (ESP32-S3)",
+                desc: "Lắp trên tầng trên khung gầm qua 4 cọc đồng M3, trang bị dãy chân GPIO vàng, shield RF kim loại, cổng USB-C và nút nhấn BOOT/RST."
+            },
+            eye: {
+                title: "👁️ Cụm Mắt Thị Giác (ESP32-CAM + ToF VL53L0X)",
+                desc: "Camera OV2640 gắn trên trục cổ servo SG90 kết hợp cảm biến laser VL53L0X giúp căn chỉnh khoảng cách khi gắp 2 thanh HHCN và đặt vào vùng đĩa tròn."
+            },
+            chassis: {
+                title: "🛞 Khung Gầm 2 Tầng, Pin LiPo 2S & 4 Bánh Gai",
+                desc: "Gồm khung 2 tầng, mạch driver TB6612FNG, mạch Buck 5V LM2596, pin LiPo 2S có cổng XT60, 4 động cơ giảm tốc và thanh dò line 5 mắt."
+            },
+            gripper: {
+                title: "🦾 Cụm Tay Gắp Khớp Kép & Servo Nâng Hạ",
+                desc: "Servo MG996R trung tâm nâng hạ cả 2 càng khớp kép ôm trọn chiều dài 190 mm của thanh HHCN."
+            },
+            suction: {
+                title: "🔄 Trục Xoay 360° & 2 Đĩa Mút Cao Su Bám Dính",
+                desc: "Đầu mút 2 càng có gờ cao su đồng tâm và trục nhôm dẫn động từ servo 360°, xoay 90° dựng đứng thanh HHCN tại vị trí ban đầu của các cục tròn."
+            }
+        };
+
+        function applyPartDimming(activeKey) {
+            selectedPartKey = activeKey;
+            const highlightedKeys = activeKey === 'all' ? null : (PART_GROUP_MAP[activeKey] || []);
+            Object.entries(robotParts).forEach(([key, part]) => {
+                if (!part || !part.mesh) return;
+                const isHighlighted = !highlightedKeys || highlightedKeys.includes(key);
+                part.mesh.traverse(child => {
+                    if (child.isMesh && child.material) {
+                        const mats = Array.isArray(child.material) ? child.material : [child.material];
+                        mats.forEach(m => {
+                            if (m.userData.origOpacity === undefined) {
+                                m.userData.origOpacity = m.opacity !== undefined ? m.opacity : 1;
+                                m.userData.origTransparent = m.transparent;
+                            }
+                            if (isHighlighted) {
+                                m.opacity = m.userData.origOpacity;
+                                m.transparent = m.userData.origTransparent;
+                            } else {
+                                m.transparent = true;
+                                m.opacity = 0.14;
+                            }
+                            m.needsUpdate = true;
+                        });
+                    }
+                });
+            });
+
+            if (partHighlightMarker) {
+                if (activeKey === 'all' || !highlightedKeys || highlightedKeys.length === 0) {
+                    partHighlightMarker.visible = false;
+                } else {
+                    const targetPart = robotParts[highlightedKeys[0]];
+                    if (targetPart && targetPart.mesh) {
+                        partHighlightMarker.visible = true;
+                        partHighlightMarker.position.copy(targetPart.mesh.position);
+                        partHighlightMarker.position.y += 2.2;
+                    }
+                }
+            }
+        }
+
+        function setFloorLift(val) {
+            const pct = parseInt(val, 10);
+            state.floorLiftProgress = pct / 100;
+            document.getElementById('val-floor-lift').textContent = pct === 0 ? "0% (Chạm sàn)" : `${pct}% (Tách sàn)`;
+            updateKinematics();
+        }
+
+        function setExplodeView(val) {
+            if (state.autoRunning) return;
+            const pct = parseInt(val, 10);
+            state.explodeProgress = pct / 100;
+            document.getElementById('val-explode').textContent = pct === 0 ? "0% (Lắp khít)" : `${pct}% (Tách rời)`;
+            if (visionConeMesh) visionConeMesh.visible = (pct === 0);
+            updateKinematics();
+            applyPartDimming(selectedPartKey);
+        }
+
+        function focusPart(partKey) {
+            const info = PART_INFO[partKey] || PART_INFO.all;
+            document.getElementById('part-title').textContent = info.title;
+            document.getElementById('part-desc').textContent = info.desc;
+
+            const floorSlider = document.getElementById('slider-floor-lift');
+            if (partKey !== 'all' && parseInt(floorSlider.value, 10) < 45) {
+                floorSlider.value = 55;
+                setFloorLift(55);
+            } else if (partKey === 'all') {
+                floorSlider.value = 0;
+                setFloorLift(0);
+            }
+
+            const slider = document.getElementById('slider-explode');
+            if (partKey !== 'all' && parseInt(slider.value, 10) < 55) {
+                slider.value = 70;
+                setExplodeView(70);
+            } else if (partKey === 'all') {
+                slider.value = 0;
+                setExplodeView(0);
+            }
+
+            applyPartDimming(partKey);
+            cameraTarget.set(state.robotX, 4, state.robotZ);
+            cameraSpherical.radius = partKey === 'all' ? 56 : 36;
+            cameraSpherical.phi = partKey === 'chassis' ? Math.PI / 2.25 : Math.PI / 3.2;
+            updateCameraPosition();
+        }
+
+        function switchPanelTab(tabName) {
+            const simPanel = document.getElementById('panel-sim');
+            const archPanel = document.getElementById('panel-arch');
+            const btnSim = document.getElementById('tab-btn-sim');
+            const btnArch = document.getElementById('tab-btn-arch');
+            if (tabName === 'sim') {
+                simPanel.classList.remove('hidden');
+                archPanel.classList.add('hidden');
+                btnSim.className = "py-1.5 px-2 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-400 border border-sky-500/40 transition cursor-pointer";
+                btnArch.className = "py-1.5 px-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
+            } else {
+                simPanel.classList.add('hidden');
+                archPanel.classList.remove('hidden');
+                btnArch.className = "py-1.5 px-2 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-400 border border-sky-500/40 transition cursor-pointer";
+                btnSim.className = "py-1.5 px-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
+            }
+        }
+
+        function setCameraPreset(mode) {
+            state.followCamera = (mode === 'follow');
+            if (mode === 'overview') {
+                cameraTarget.set(-76, 2, 0);
+                cameraSpherical.radius = 138;
+                cameraSpherical.theta = 0.35;
+                cameraSpherical.phi = Math.PI / 3.4;
+            } else if (mode === 'quarantine') {
+                cameraTarget.set(-96, 2, -38);
+                cameraSpherical.radius = 58;
+                cameraSpherical.theta = 0.52;
+                cameraSpherical.phi = Math.PI / 3.1;
+            }
+            updateCameraPosition();
+        }
+
+        function updateSimSpeed(val) {
+            simSpeed = parseFloat(val);
+            document.getElementById('val-speed').textContent = `${simSpeed.toFixed(1)}x`;
+        }
+
+        function appendSerialLog(msg) {
+            const logBox = document.getElementById('serial-log');
+            if (!logBox) return;
+            const now = new Date();
+            const ts = `${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}.${String(Math.floor(now.getMilliseconds() / 10)).padStart(2, '0')}`;
+            const line = document.createElement('div');
+            line.textContent = `[${ts}] ${msg}`;
+            logBox.appendChild(line);
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        function clearLogs() {
+            const logBox = document.getElementById('serial-log');
+            if (logBox) logBox.innerHTML = '';
+        }
+
+        function setStatus(text, stepText = null) {
+            document.getElementById('status-text').textContent = text;
+            if (stepText) document.getElementById('step-indicator').textContent = stepText;
+        }
+
+        function hideScoreBanner() {
+            document.getElementById('score-banner').classList.add('hidden');
+        }
+
+        // ==========================================
+        // ĐIỀU KHIỂN THỦ CÔNG & CHU TRÌNH TỰ HÀNH 2 THANH HHCN
+        // ==========================================
+        function manualControl() {
+            if (state.autoRunning) return;
+            const gripVal = parseInt(document.getElementById('slider-grip').value, 10);
+            const liftVal = parseInt(document.getElementById('slider-lift').value, 10);
+            const rotVal = parseInt(document.getElementById('slider-rotate').value, 10);
+
+            state.gripProgress = gripVal / 100;
+            state.armLiftAngle = (liftVal * Math.PI) / 180;
+            state.suctionRollAngle = (rotVal * Math.PI) / 180;
+
+            document.getElementById('val-grip').textContent = gripVal === 0 ? "Mở (0%)" : `Kẹp (${gripVal}%)`;
+            document.getElementById('val-lift').textContent = `${liftVal}°`;
+            document.getElementById('val-rotate').textContent = rotVal === 90 ? "90° (Dựng đứng)" : `${rotVal}°`;
+
+            // Gắp/thả thủ công khi mũi tay gắp trùng vị trí thanh HHCN chưa đặt
+            if (gripVal >= 85 && state.attachedBarIdx === -1) {
+                leftSuctionPivot.updateMatrixWorld(true);
+                rightSuctionPivot.updateMatrixWorld(true);
+                const pL = new THREE.Vector3(), pR = new THREE.Vector3();
+                leftSuctionPivot.getWorldPosition(pL);
+                rightSuctionPivot.getWorldPosition(pR);
+                const mid = new THREE.Vector3().addVectors(pL, pR).multiplyScalar(0.5);
+                infectedBars.forEach((b, idx) => {
+                    if (!b.placed && Math.hypot(b.mesh.position.x - mid.x, b.mesh.position.z - mid.z) < 4.5) {
+                        state.attachedBarIdx = idx;
+                    }
+                });
+            } else if (gripVal < 45 && state.attachedBarIdx >= 0) {
+                const bar = infectedBars[state.attachedBarIdx];
+                bar.mesh.position.y = Math.abs(Math.sin(state.suctionRollAngle)) > 0.7 ? 2.6 : 0.8;
+                state.attachedBarIdx = -1;
+            }
+            updateKinematics();
+        }
+
+        function triggerScanOnly() {
+            if (state.autoRunning) return;
+            scanLaserMesh.material.opacity = 0.32;
+            esp32LedMesh.material.color.setHex(0x38bdf8);
+            document.getElementById('sensor-bio').textContent = "2x HHCN DETECTED";
+            document.getElementById('sensor-bio').className = "font-mono-code text-xs font-semibold text-emerald-400 mt-0.5";
+            setStatus("Đã quét thấy 2 thanh HHCN và vùng đĩa tròn Quarantine!");
+            appendSerialLog("ESP32-CAM + VL53L0X: Định vị 2 thanh HHCN (190x52x16mm) và 3 vị trí đĩa tròn tại Quarantine.");
+            setTimeout(() => {
+                if (!state.autoRunning) scanLaserMesh.material.opacity = 0;
+            }, 1400);
+        }
+
+        function wrapAngle(a) {
+            while (a > Math.PI) a -= Math.PI * 2;
+            while (a < -Math.PI) a += Math.PI * 2;
+            return a;
+        }
+
+        function spinWheels(dist) {
+            const delta = dist / 2.6;
+            wheelSpinMeshes.forEach(w => { w.rotation.x -= delta; });
+        }
+
+        function tweenDuration(durationMs, onTick) {
+            return new Promise(resolve => {
+                let elapsed = 0;
+                let prev = performance.now();
+                function step(now) {
+                    if (!state.autoRunning) { resolve(false); return; }
+                    const dt = ((now - prev) / 1000) * simSpeed;
+                    prev = now;
+                    elapsed += dt * 1000;
+                    const t = Math.min(1, elapsed / durationMs);
+                    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+                    onTick(ease, dt);
+                    updateKinematics();
+                    if (t < 1) requestAnimationFrame(step);
+                    else resolve(true);
+                }
+                requestAnimationFrame(step);
+            });
+        }
+
+        async function moveRobotTo(tx, tz, speed = 26) {
+            const dx = tx - state.robotX;
+            const dz = tz - state.robotZ;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.2) return true;
+            // Robot hướng -Z_local => yaw = atan2(-dx, -dz)
+            const targetYaw = Math.atan2(-dx, -dz);
+            const okTurn = await turnRobotTo(targetYaw);
+            if (!okTurn) return false;
+
+            const sx = state.robotX, sz = state.robotZ;
+            const duration = Math.max(250, (dist / speed) * 1000);
+            return tweenDuration(duration, (ease, dt) => {
+                state.robotX = sx + dx * ease;
+                state.robotZ = sz + dz * ease;
+                spinWheels(speed * dt);
+            });
+        }
+
+        async function backRobotTo(tx, tz, speed = 22) {
+            const sx = state.robotX, sz = state.robotZ;
+            const dx = tx - sx, dz = tz - sz;
+            const dist = Math.hypot(dx, dz);
+            const duration = Math.max(220, (dist / speed) * 1000);
+            return tweenDuration(duration, (ease, dt) => {
+                state.robotX = sx + dx * ease;
+                state.robotZ = sz + dz * ease;
+                spinWheels(-speed * dt);
+            });
+        }
+
+        async function turnRobotTo(targetYaw) {
+            const sy = state.robotYaw;
+            const diff = wrapAngle(targetYaw - sy);
+            if (Math.abs(diff) < 0.02) { state.robotYaw = targetYaw; updateKinematics(); return true; }
+            const duration = Math.max(220, (Math.abs(diff) / 2.4) * 1000);
+            return tweenDuration(duration, ease => {
+                state.robotYaw = wrapAngle(sy + diff * ease);
+            });
+        }
+
+        async function tweenServos(targetGrip, targetLiftDeg, targetRollDeg, durationMs = 550) {
+            const sg = state.gripProgress;
+            const sl = state.armLiftAngle;
+            const sr = state.suctionRollAngle;
+            const eg = targetGrip;
+            const el = (targetLiftDeg * Math.PI) / 180;
+            const er = (targetRollDeg * Math.PI) / 180;
+
+            return tweenDuration(durationMs, ease => {
+                state.gripProgress = sg + (eg - sg) * ease;
+                state.armLiftAngle = sl + (el - sl) * ease;
+                state.suctionRollAngle = sr + (er - sr) * ease;
+
+                const gPct = Math.round(state.gripProgress * 100);
+                const lDeg = Math.round((state.armLiftAngle * 180) / Math.PI);
+                const rDeg = Math.round((state.suctionRollAngle * 180) / Math.PI);
+                document.getElementById('slider-grip').value = gPct;
+                document.getElementById('val-grip').textContent = gPct === 0 ? "Mở (0%)" : `Kẹp (${gPct}%)`;
+                document.getElementById('slider-lift').value = lDeg;
+                document.getElementById('val-lift').textContent = `${lDeg}°`;
+                document.getElementById('slider-rotate').value = rDeg;
+                document.getElementById('val-rotate').textContent = rDeg === 90 ? "90° (Dựng đứng)" : `${rDeg}°`;
+            });
+        }
+
+        async function startAutoSequence() {
+            if (state.autoRunning) return;
+            resetSimulation(true);
+            state.autoRunning = true;
+
+            document.getElementById('slider-explode').value = 0;
+            state.explodeProgress = 0;
+            document.getElementById('val-explode').textContent = "0% (Lắp khít)";
+            document.getElementById('slider-floor-lift').value = 0;
+            state.floorLiftProgress = 0;
+            document.getElementById('val-floor-lift').textContent = "0% (Chạm sàn)";
+            applyPartDimming('all');
+            if (visionConeMesh) visionConeMesh.visible = true;
+
+            scanLaserMesh.material.opacity = 0.3;
+            esp32LedMesh.material.color.setHex(0x38bdf8);
+            setStatus("Quét Vision & Laser xác định 2 thanh HHCN...", "Chuẩn bị");
+            appendSerialLog("START: Robot xuất phát, quét xác định 2 thanh HHCN và vùng đĩa tròn Quarantine.");
+            await tweenDuration(600, () => {});
+            if (!state.autoRunning) return;
+            scanLaserMesh.material.opacity = 0;
+            document.getElementById('sensor-bio').textContent = "2x HHCN (99.5%)";
+            document.getElementById('sensor-bio').className = "font-mono-code text-xs font-semibold text-emerald-400 mt-0.5";
+
+            for (let i = 0; i < infectedBars.length; i++) {
+                const barHome = BAR_HOME_POSITIONS[i];
+                const target = BAR_TARGETS[i];
+                const stepBase = `Thanh ${i + 1}/2`;
+
+                // 1. Tiếp cận thanh HHCN từ phía bên phải (+X), căn thẳng tâm thanh
+                setStatus(`${stepBase}: Tiến vào kẹp thanh HHCN #${i + 1}...`, `${stepBase} • Gắp`);
+                if (!await moveRobotTo(-70, barHome.z, 26)) return;
+                if (!await turnRobotTo(Math.PI / 2)) return;
+                if (!await tweenServos(0, 0, 0, 320)) return;
+                // Tiến tới sao cho tâm mút cao su (-20 cm trước tâm xe) khớp barHome.x
+                if (!await moveRobotTo(barHome.x + 20.0, barHome.z, 18)) return;
+
+                // 2. Kẹp chặt 2 đầu thanh HHCN & nhấc lên
+                if (!await tweenServos(1.0, 0, 0, 500)) return;
+                state.attachedBarIdx = i;
+                updateKinematics();
+                appendSerialLog(`BAR #${i + 1}: 2 mút cao su bám chặt hai đầu thanh (190 mm).`);
+
+                setStatus(`${stepBase}: Nhấc thanh HHCN và di chuyển lên vùng đĩa tròn...`, `${stepBase} • Chở`);
+                if (!await tweenServos(1.0, 24, 0, 480)) return;
+
+                // 3. Lùi ra hành lang chữ H (tránh khu khối thập đỏ & tấm xám Laboratory)
+                if (!await backRobotTo(-68, barHome.z, 22)) return;
+                if (!await moveRobotTo(-68, target.z, 28)) return;
+                if (!await turnRobotTo(Math.PI / 2)) return;
+
+                // 4. Tiến vào vị trí ban đầu của các cục tròn trong vùng Quarantine
+                setStatus(`${stepBase}: Xoay 90° dựng đứng vào vị trí ban đầu cục tròn...`, `${stepBase} • Thả`);
+                if (!await moveRobotTo(target.x + 20.0, target.z, 18)) return;
+                if (!await tweenServos(1.0, 24, 90, 750)) return;
+                if (!await tweenServos(1.0, 12, 90, 420)) return;
+
+                // 5. Đặt thanh HHCN đứng ngay ngắn trên vị trí ban đầu của các cục tròn & nhả kẹp
+                state.attachedBarIdx = -1;
+                infectedBars[i].placed = true;
+                infectedBars[i].mesh.position.set(target.x, 2.6, target.z);
+                infectedBars[i].mesh.rotation.order = 'YXZ';
+                infectedBars[i].mesh.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+
+                state.deliveredCount = i + 1;
+                document.getElementById('hud-score').textContent = `${state.deliveredCount} / 2 Thanh`;
+                appendSerialLog(`BAR #${i + 1} OK: Đã đặt dựng đứng vào vùng vị trí ban đầu của các cục tròn.`);
+
+                if (!await tweenServos(0, 18, 90, 400)) return;
+                if (!await backRobotTo(-68, target.z, 22)) return;
+                if (!await tweenServos(0, 0, 0, 350)) return;
+            }
+
+            // Quay về hành lang trung tâm chữ H
+            await moveRobotTo(-56, 0, 26);
+            state.autoRunning = false;
+            esp32LedMesh.material.color.setHex(0x10b981);
+            setStatus("Hoàn thành! Cả 2 thanh HHCN đã ở vị trí ban đầu của các cục tròn.", "Hoàn tất 2/2");
+            appendSerialLog("MISSION COMPLETE: 2/2 thanh HHCN đã được chuyển sang vùng đĩa tròn Quarantine!");
+            document.getElementById('score-banner').classList.remove('hidden');
+        }
+
+        function resetSimulation(silent = false) {
+            state.autoRunning = false;
+            state.robotX = -48;
+            state.robotZ = 35;
+            state.robotYaw = Math.PI / 2;
+            state.gripProgress = 0;
+            state.armLiftAngle = 0;
+            state.suctionRollAngle = 0;
+            state.attachedBarIdx = -1;
+            state.deliveredCount = 0;
+
+            infectedBars.forEach((b, idx) => {
+                const pos = BAR_HOME_POSITIONS[idx];
+                b.placed = false;
+                b.mesh.position.set(pos.x, pos.y, pos.z);
+                b.mesh.rotation.set(0, Math.PI / 2, 0);
+            });
+
+            if (scanLaserMesh) scanLaserMesh.material.opacity = 0;
+            if (esp32LedMesh) esp32LedMesh.material.color.setHex(0x10b981);
+
+            document.getElementById('hud-score').textContent = "0 / 2 Thanh";
+            document.getElementById('slider-grip').value = 0;
+            document.getElementById('slider-lift').value = 0;
+            document.getElementById('slider-rotate').value = 0;
+            document.getElementById('val-grip').textContent = "Mở (0%)";
+            document.getElementById('val-lift').textContent = "0°";
+            document.getElementById('val-rotate').textContent = "0° (Nằm ngang)";
+            document.getElementById('sensor-bio').textContent = "CHƯA QUÉT";
+            document.getElementById('sensor-bio').className = "font-mono-code text-xs font-semibold text-amber-400 mt-0.5";
+
+            hideScoreBanner();
+            updateKinematics();
+            if (!silent) {
+                setStatus("Chờ lệnh xuất phát gắp 2 thanh HHCN...", "Sẵn sàng");
+                appendSerialLog("RESET: Đã đưa robot và 2 thanh HHCN về vị trí ban đầu.");
+            }
+        }
+
+        // ==========================================
+        // CAMERA ORBIT & MANUAL KEYBOARD DRIVE
+        // ==========================================
+        function updateCameraPosition() {
+            if (!camera) return;
+            const x = cameraTarget.x + cameraSpherical.radius * Math.sin(cameraSpherical.phi) * Math.sin(cameraSpherical.theta);
+            const y = cameraTarget.y + cameraSpherical.radius * Math.cos(cameraSpherical.phi);
+            const z = cameraTarget.z + cameraSpherical.radius * Math.sin(cameraSpherical.phi) * Math.cos(cameraSpherical.theta);
+            camera.position.set(x, Math.max(3, y), z);
+            camera.lookAt(cameraTarget);
+        }
+
+        function setupInteractionEvents(container) {
+            container.addEventListener('mousedown', e => {
+                isDragging = true;
+                prevMouse = { x: e.clientX, y: e.clientY };
+            });
+            window.addEventListener('mouseup', () => { isDragging = false; });
+            window.addEventListener('mousemove', e => {
+                if (!isDragging) return;
+                const dx = e.clientX - prevMouse.x;
+                const dy = e.clientY - prevMouse.y;
+                cameraSpherical.theta -= dx * 0.007;
+                cameraSpherical.phi = Math.max(0.18, Math.min(Math.PI / 2.08, cameraSpherical.phi - dy * 0.007));
+                prevMouse = { x: e.clientX, y: e.clientY };
+                updateCameraPosition();
+            });
+            container.addEventListener('wheel', e => {
+                e.preventDefault();
+                cameraSpherical.radius = Math.max(22, Math.min(220, cameraSpherical.radius + e.deltaY * 0.06));
+                updateCameraPosition();
+            }, { passive: false });
+
+            container.addEventListener('touchstart', e => {
+                if (e.touches.length === 1) {
+                    isDragging = true;
+                    prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                }
+            }, { passive: true });
+            container.addEventListener('touchend', () => { isDragging = false; });
+            container.addEventListener('touchmove', e => {
+                if (!isDragging || e.touches.length !== 1) return;
+                const dx = e.touches[0].clientX - prevMouse.x;
+                const dy = e.touches[0].clientY - prevMouse.y;
+                cameraSpherical.theta -= dx * 0.008;
+                cameraSpherical.phi = Math.max(0.18, Math.min(Math.PI / 2.08, cameraSpherical.phi - dy * 0.008));
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                updateCameraPosition();
+            }, { passive: true });
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !camera || !renderer) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function stepManualKeyboard(dt) {
+            if (state.autoRunning) return;
+            let fwd = 0, turn = 0;
+            if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) fwd += 1;
+            if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) fwd -= 1;
+            if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) turn += 1;
+            if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) turn -= 1;
+            if (fwd === 0 && turn === 0) return;
+
+            state.robotYaw = wrapAngle(state.robotYaw + turn * 2.2 * dt);
+            const dist = fwd * 28 * dt;
+            state.robotX = Math.max(-105, Math.min(105, state.robotX - Math.sin(state.robotYaw) * dist));
+            state.robotZ = Math.max(-46, Math.min(46, state.robotZ - Math.cos(state.robotYaw) * dist));
+            spinWheels(dist);
+            updateKinematics();
+        }
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, ((now || performance.now()) - lastFrameTime) / 1000);
+            lastFrameTime = now || performance.now();
+
+            stepManualKeyboard(dt);
+            if (state.followCamera) {
+                cameraTarget.lerp(new THREE.Vector3(state.robotX, 4, state.robotZ), 0.12);
+                updateCameraPosition();
+            }
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        window.switchPanelTab = switchPanelTab;
+        window.startAutoSequence = startAutoSequence;
+        window.triggerScanOnly = triggerScanOnly;
+        window.resetSimulation = resetSimulation;
+        window.manualControl = manualControl;
+        window.setExplodeView = setExplodeView;
+        window.setFloorLift = setFloorLift;
+        window.focusPart = focusPart;
+        window.clearLogs = clearLogs;
+        window.hideScoreBanner = hideScoreBanner;
+        window.setCameraPreset = setCameraPreset;
+        window.updateSimSpeed = updateSimSpeed;
+
+        window.onload = function () {
+            initThreeJS();
+            updateKinematics();
+        };
+    </script>
+</body>
+</html>
